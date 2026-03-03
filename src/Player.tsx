@@ -5,6 +5,7 @@ import { useKeyboardControls } from "@react-three/drei";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { useGame } from "./stores/useGame";
+import { useJoystick } from "./stores/useJoystick";
 
 type PlayerProps = {
   position?: Vec3;
@@ -16,9 +17,7 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
   const { rapier, world } = useRapier();
   const rapierWorld = world;
 
-  const [smoothedCameraPosition] = useState(
-    () => new THREE.Vector3(10, 10, 10),
-  );
+  const [smoothedCameraPosition] = useState(() => new THREE.Vector3(10, 10, 10));
   const [smoothedCameraTarget] = useState(() => new THREE.Vector3());
 
   const start = useGame((state) => state.start);
@@ -27,22 +26,18 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
   const blockCount = useGame((state) => state.blockCount);
 
   const jump = () => {
-    console.log("Yes, jump!");
     const origin = rb.current?.translation();
     if (!origin) return;
     origin.y -= 0.31;
     const direction = { x: 0, y: -1, z: 0 };
     const ray = new rapier.Ray(origin, direction);
 
-    const maxToi = 10; // how far downward to check
-    const solid = true; // stop at solid colliders
+    const maxToi = 10;
+    const solid = true;
 
     const hit = rapierWorld.castRay(ray, maxToi, solid);
 
-    // console.log(hit);
-
-    if (hit && hit.timeOfImpact < 0.15)
-      rb.current?.applyImpulse({ x: 0, y: 0.5, z: 0 }, true);
+    if (hit && hit.timeOfImpact < 0.15) rb.current?.applyImpulse({ x: 0, y: 0.5, z: 0 }, true);
   };
 
   const reset = () => {
@@ -55,15 +50,12 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
     const unsubscribeReset = useGame.subscribe(
       (state) => state.phase,
       (value) => {
-        // console.log(value);
         if (value === "ready") reset();
       },
     );
 
     const unsubscribeJump = subscribeKeys(
-      (state) => {
-        return state.jump;
-      },
+      (state) => state.jump,
       (value) => {
         if (value) jump();
       },
@@ -82,8 +74,22 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
 
   useFrame((state, delta) => {
     if (!rb.current) return;
-    // Controls
+
+    // ── Keyboard input ──────────────────────────────────────────────────────
     const { forward, backward, leftward, rightward } = getKeys();
+
+    // ── Joystick input ──────────────────────────────────────────────────────
+    const { x: joyX, y: joyY } = useJoystick.getState();
+
+    // Threshold to avoid drift from resting joystick
+    const joyThreshold = 0.1;
+    const joyForward = joyY > joyThreshold;
+    const joyBackward = joyY < -joyThreshold;
+    const joyRight = joyX > joyThreshold;
+    const joyLeft = joyX < -joyThreshold;
+
+    // Start the game on first joystick movement
+    if (joyForward || joyBackward || joyRight || joyLeft) start();
 
     const impulse = { x: 0, y: 0, z: 0 };
     const torque = { x: 0, y: 0, z: 0 };
@@ -91,6 +97,7 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
     const impulseStrength = 0.6 * delta;
     const torqueStrength = 0.2 * delta;
 
+    // Apply keyboard movement
     if (forward) {
       impulse.z -= impulseStrength;
       torque.x -= torqueStrength;
@@ -108,11 +115,22 @@ export const Player = ({ position = [0, 1, 0] }: PlayerProps) => {
       torque.z += torqueStrength;
     }
 
+    // Apply joystick movement (analogue — scale by axis value for smooth control)
+    if (joyForward || joyBackward) {
+      const scale = Math.abs(joyY);
+      impulse.z -= joyY * impulseStrength * scale;
+      torque.x -= joyY * torqueStrength * scale;
+    }
+    if (joyRight || joyLeft) {
+      const scale = Math.abs(joyX);
+      impulse.x += joyX * impulseStrength * scale;
+      torque.z -= joyX * torqueStrength * scale;
+    }
+
     rb.current.applyImpulse(impulse, true);
     rb.current.applyTorqueImpulse(torque, true);
 
-    //Camera
-
+    // ── Camera ───────────────────────────────────────────────────────────────
     const bodyPosition = rb.current.translation();
 
     const cameraPosition = new THREE.Vector3();
