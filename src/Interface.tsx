@@ -1,8 +1,29 @@
 import { useKeyboardControls } from "@react-three/drei";
 import { useGame } from "./stores/useGame";
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { addEffect } from "@react-three/fiber";
 import { useJoystick } from "./stores/useJoystick";
+
+// Detects touch-capable devices (phones, tablets, touch laptops)
+const useTouchDevice = () => {
+  // Lazy initializer runs once on mount — no setState needed in the effect body
+  const [isTouch, setIsTouch] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0),
+  );
+
+  useEffect(() => {
+    // Only subscribes for future changes (e.g. attaching/detaching a mouse)
+    const mq = window.matchMedia("(pointer: coarse)");
+    const handler = (e: MediaQueryListEvent) =>
+      setIsTouch(e.matches || navigator.maxTouchPoints > 0);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  return isTouch;
+};
 
 // ─── Virtual Joystick ────────────────────────────────────────────────────────
 
@@ -179,6 +200,7 @@ const JumpButton = () => {
 // ─── Interface ────────────────────────────────────────────────────────────────
 
 export const Interface = () => {
+  const isTouch = useTouchDevice();
   const forward = useKeyboardControls((state) => state.forward);
   const backward = useKeyboardControls((state) => state.backward);
   const leftward = useKeyboardControls((state) => state.leftward);
@@ -223,8 +245,8 @@ export const Interface = () => {
         </div>
       )}
 
-      {/* Keyboard controls (desktop) */}
-      <div className="controls">
+      {/* Keyboard controls — hidden on touch devices */}
+      <div className="controls" style={isTouch ? { display: "none" } : {}}>
         <div className="raw">
           <div className={`key ${forward ? "active" : ""}`}>W</div>
         </div>
@@ -238,31 +260,33 @@ export const Interface = () => {
         </div>
       </div>
 
-      {/* Mobile controls */}
-      <div
-        style={{
-          position: "fixed",
-          bottom: "5%",
-          left: 0,
-          width: "100%",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          padding: "0 30px",
-          boxSizing: "border-box",
-          pointerEvents: "none",
-        }}
-      >
-        {/* Joystick – left side */}
-        <div style={{ pointerEvents: "auto" }}>
-          <VirtualJoystick />
-        </div>
+      {/* Mobile controls — only rendered on touch-capable devices */}
+      {isTouch && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: "5%",
+            left: 0,
+            width: "100%",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            padding: "0 30px",
+            boxSizing: "border-box",
+            pointerEvents: "none",
+          }}
+        >
+          {/* Joystick – left side */}
+          <div style={{ pointerEvents: "auto" }}>
+            <VirtualJoystick />
+          </div>
 
-        {/* Jump button – right side */}
-        <div style={{ pointerEvents: "auto", marginBottom: 12 }}>
-          <JumpButton />
+          {/* Jump button – right side */}
+          <div style={{ pointerEvents: "auto", marginBottom: 12 }}>
+            <JumpButton />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
